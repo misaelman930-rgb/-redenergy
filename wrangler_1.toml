@@ -1,9 +1,0 @@
-name = "redenergy-chat"
-main = "worker.js"
-compatibility_date = "2024-09-01"
-
-# Создай KV-хранилище командой: npx wrangler kv namespace create CHAT
-# и вставь полученный id сюда:
-[[kv_namespaces]]
-binding = "CHAT"
-id = "ВСТАВЬ_ID_KV"
