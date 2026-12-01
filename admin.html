@@ -29,7 +29,7 @@
   li { padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.04); display: grid; gap: 4px; }
   li .meta { color: var(--muted); font-size: .85rem; }
   li .text { white-space: pre-wrap; word-break: break-word; }
-  li .actions { display: flex; justify-content: flex-end; }
+  li .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
   .admin-tag { color: var(--red); font-size: .85rem; margin-left: 6px; }
   .hidden { display: none !important; }
   #login-form { flex-direction: column; align-items: stretch; }
@@ -151,12 +151,35 @@
       name.textContent = u.login;
       top.appendChild(name);
       if (u.isAdmin) { const t = document.createElement('span'); t.className = 'admin-tag'; t.textContent = '(админ)'; top.appendChild(t); }
+      if (u.blocked) { const t = document.createElement('span'); t.className = 'admin-tag'; t.textContent = '(заблокирован)'; top.appendChild(t); }
       const meta = document.createElement('div');
       meta.className = 'meta';
       meta.textContent = 'Регистрация: ' + (fmt(u.created) || '—');
       li.append(top, meta);
+      if (!u.isAdmin) {
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        const block = document.createElement('button');
+        block.type = 'button';
+        block.textContent = u.blocked ? 'Разблокировать' : 'Заблокировать';
+        block.addEventListener('click', () => manageUser(u.login, u.blocked ? 'unblock' : 'block', (u.blocked ? 'Разблокировать ' : 'Заблокировать ') + u.login + '?'));
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'danger';
+        del.textContent = 'Удалить';
+        del.addEventListener('click', () => manageUser(u.login, 'delete', 'Удалить аккаунт ' + u.login + ' навсегда?'));
+        actions.append(block, del);
+        li.appendChild(actions);
+      }
       $('users-list').appendChild(li);
     });
+  }
+
+  async function manageUser(login, action, question) {
+    if (!confirm(question)) return;
+    const r = await api('/admin/user', { method: 'POST', body: JSON.stringify({ login, action }) });
+    if (r.ok) loadUsers();
+    else alert(r.status === 403 ? 'Нет доступа.' : 'Не удалось выполнить действие.');
   }
 
   async function loadMessages() {
