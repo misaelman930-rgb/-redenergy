@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Панель админа — RED STATIC</title>
+<style>
+  :root { --bg: #0b0c0f; --card: #14161b; --line: rgba(233,201,121,.22); --text: #ece6da; --muted: #9a948a; --red: #e62929; --gold: #e9c979; }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg:#0b0c0f; } }
+  :root[data-theme="dark"] { --bg: #0b0c0f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { min-height: 100vh; padding: 16px; }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 1.3rem; margin: 8px 0 4px; color: var(--gold); letter-spacing: .02em; }
+  .sub { color: var(--muted); font-size: .9rem; margin: 0 0 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 1.05rem; margin: 0 0 10px; color: var(--gold); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #0d0e12; color: var(--text); font: inherit; }
+  button { padding: 9px 14px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--gold); font: inherit; cursor: pointer; }
+  button:hover { background: rgba(233,201,121,.08); }
+  button.danger { border-color: rgba(230,41,41,.6); color: #ff6b6b; }
+  button.danger:hover { background: rgba(230,41,41,.12); }
+  button:disabled { opacity: .5; cursor: default; }
+  .status { color: var(--muted); font-size: .9rem; margin: 10px 0 0; min-height: 1.3em; }
+  ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+  li { padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.04); display: grid; gap: 4px; }
+  li .meta { color: var(--muted); font-size: .85rem; }
+  li .text { white-space: pre-wrap; word-break: break-word; }
+  li .actions { display: flex; justify-content: flex-end; }
+  .admin-tag { color: var(--red); font-size: .85rem; margin-left: 6px; }
+  .hidden { display: none !important; }
+  #login-form { flex-direction: column; align-items: stretch; }
+  #login-form input, #login-form button { width: 100%; }
+  .who { color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Панель админа</h1>
+  <p class="sub">RED STATIC · аккаунты и чат</p>
+
+  <section class="card" id="login-card">
+    <h2>Вход для админа</h2>
+    <form id="login-form" class="row">
+      <input name="login" placeholder="Логин админа" autocomplete="username" required>
+      <input name="password" type="password" placeholder="Пароль" autocomplete="current-password" required>
+      <button type="submit">Войти</button>
+    </form>
+    <p class="status" id="login-status"></p>
+  </section>
+
+  <div id="panel" class="hidden">
+    <section class="card">
+      <div class="row" style="justify-content: space-between;">
+        <span class="who">Вы вошли как <strong id="who"></strong></span>
+        <button type="button" id="logout">Выйти</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content: space-between;">
+        <h2 style="margin:0;">Аккаунты</h2>
+        <button type="button" id="users-load">Обновить</button>
+      </div>
+      <p class="status" id="users-status"></p>
+      <ul id="users-list"></ul>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content: space-between;">
+        <h2 style="margin:0;">Сообщения в чате</h2>
+        <div class="row">
+          <button type="button" id="msgs-load">Обновить</button>
+          <button type="button" class="danger" id="clear-all">Очистить всё</button>
+        </div>
+      </div>
+      <p class="status" id="msgs-status"></p>
+      <ul id="msgs-list"></ul>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const API = 'https://redenergy-chat.tuntunsahurpkloveiq0youtube.workers.dev';
+  const KEY = 're_admin_token';
+  const $ = id => document.getElementById(id);
+  const store = {
+    get() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } },
+    set(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (e) {} },
+  };
+  const fmt = ts => ts ? new Date(ts).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '';
+
+  async function api(path, opts = {}) {
+    const headers = { 'content-type': 'application/json' };
+    const tok = store.get();
+    if (tok) headers.authorization = 'Bearer ' + tok;
+    const r = await fetch(API + path, { cache: 'no-store', ...opts, headers: { ...headers, ...(opts.headers || {}) } });
+    let data = {};
+    try { data = await r.json(); } catch (e) {}
+    return { ok: r.ok, status: r.status, data };
+  }
+
+  function showLogin(msg) {
+    store.set('');
+    $('panel').classList.add('hidden');
+    $('login-card').classList.remove('hidden');
+    $('login-status').textContent = msg || '';
+  }
+  function showPanel(login) {
+    $('login-card').classList.add('hidden');
+    $('panel').classList.remove('hidden');
+    $('who').textContent = login;
+    loadUsers();
+    loadMessages();
+  }
+
+  // Вход: только админский логин (сервер проверяет ADMIN_LOGIN)
+  $('login-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    $('login-status').textContent = 'Входим…';
+    const r = await api('/auth/login', { method: 'POST', body: JSON.stringify({ login: f.login.value.trim().toLowerCase(), password: f.password.value }) });
+    if (!r.ok) { $('login-status').textContent = r.status === 401 ? 'Неверный логин или пароль.' : 'Не удалось войти.'; return; }
+    if (!r.data.isAdmin) { $('login-status').textContent = 'Этот аккаунт не админский.'; return; }
+    store.set(r.data.token);
+    f.password.value = '';
+    showPanel(r.data.login);
+  });
+
+  $('logout').addEventListener('click', async () => {
+    await api('/auth/logout', { method: 'POST', body: '{}' });
+    showLogin('Вы вышли.');
+  });
+
+  async function loadUsers() {
+    $('users-status').textContent = 'Загружаем…';
+    $('users-list').innerHTML = '';
+    const r = await api('/admin/users');
+    if (r.status === 401 || r.status === 403) return showLogin('Сессия закончилась. Войдите снова.');
+    if (!r.ok) { $('users-status').textContent = 'Не удалось загрузить аккаунты.'; return; }
+    $('users-status').textContent = 'Всего аккаунтов: ' + r.data.count;
+    (r.data.users || []).forEach(u => {
+      const li = document.createElement('li');
+      const top = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = u.login;
+      top.appendChild(name);
+      if (u.isAdmin) { const t = document.createElement('span'); t.className = 'admin-tag'; t.textContent = '(админ)'; top.appendChild(t); }
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = 'Регистрация: ' + (fmt(u.created) || '—');
+      li.append(top, meta);
+      $('users-list').appendChild(li);
+    });
+  }
+
+  async function loadMessages() {
+    $('msgs-status').textContent = 'Загружаем…';
+    $('msgs-list').innerHTML = '';
+    const r = await api('/messages');
+    if (!r.ok) { $('msgs-status').textContent = 'Не удалось загрузить сообщения.'; return; }
+    const list = r.data.messages || [];
+    $('msgs-status').textContent = 'Сообщений: ' + list.length;
+    list.slice().reverse().forEach(m => {
+      const li = document.createElement('li');
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = '#' + m.id + ' · ' + m.name + ' · ' + fmt(m.ts) + (m.from === 'team' ? ' · команда' : '');
+      const text = document.createElement('div');
+      text.className = 'text';
+      text.textContent = m.text;
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'danger';
+      del.textContent = 'Удалить';
+      del.addEventListener('click', async () => {
+        if (!confirm('Удалить сообщение #' + m.id + '?')) return;
+        del.disabled = true;
+        const d = await api('/admin/delete', { method: 'POST', body: JSON.stringify({ id: m.id }) });
+        if (d.ok) loadMessages(); else { del.disabled = false; alert('Не удалось удалить.'); }
+      });
+      actions.appendChild(del);
+      li.append(meta, text, actions);
+      $('msgs-list').appendChild(li);
+    });
+  }
+
+  $('users-load').addEventListener('click', loadUsers);
+  $('msgs-load').addEventListener('click', loadMessages);
+  $('clear-all').addEventListener('click', async () => {
+    if (!confirm('Удалить ВСЕ сообщения из чата? Это нельзя отменить.')) return;
+    const r = await api('/admin/clear', { method: 'POST', body: '{}' });
+    if (r.ok) loadMessages(); else alert('Не удалось очистить.');
+  });
+
+  // При открытии: если уже вошли, проверяем, что сессия живая и это админ
+  (async function init() {
+    if (!store.get()) return;
+    const r = await api('/auth/me');
+    if (r.ok && r.data.isAdmin) showPanel(r.data.login);
+    else showLogin('Войдите в админский аккаунт.');
+  })();
+})();
+</script>
+</body>
+</html>
