@@ -1771,6 +1771,13 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 /* кнопка удаления для админа */
 .chat-del { margin-top: 6px; background: none; border: 1px solid rgba(233, 41, 41, 0.6); color: #ff6b6b; border-radius: 8px; padding: 3px 10px; font: inherit; font-size: .78rem; cursor: pointer; }
 .chat-del:hover { background: rgba(233, 41, 41, 0.12); }
+.admin-users { margin: 18px 0; padding: 16px; border: 1px solid rgba(233, 41, 41, 0.35); border-radius: 12px; background: rgba(20, 22, 26, 0.6); }
+.admin-users[hidden] { display: none; }
+.admin-users .forum-h { margin: 0 0 12px; }
+.admin-users-status { color: #b9b2a6; font-size: .9rem; margin: 10px 0 0; }
+.admin-users-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; max-height: 320px; overflow-y: auto; }
+.admin-users-list li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.04); }
+.admin-users-list small { color: #b9b2a6; }
 
 /* окно входа */
 .auth-modal { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; }
@@ -2110,11 +2117,17 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
         </div>
       </div>
 
+      <div class="admin-users" id="admin-users" hidden>
+        <h3 class="forum-h">Аккаунты (только для админа)</h3>
+        <button class="btn-ghost" type="button" id="admin-users-load">Обновить список</button>
+        <p class="admin-users-status" id="admin-users-status"></p>
+        <ul class="admin-users-list" id="admin-users-list"></ul>
+      </div>
+
       <h3 class="reveal forum-h">Общий чат</h3>
       <div class="chat reveal" id="chat">
         <div class="chat-log" id="chat-log" aria-live="polite"><p class="chat-empty">Чат ещё не подключён.</p></div>
         <form class="chat-form" id="chat-form" autocomplete="off">
-          <input id="chat-name" maxlength="20" placeholder="Имя (необязательно)">
           <input id="chat-text" maxlength="500" placeholder="Напишите сообщение" required>
           <button class="btn-ghost" type="submit">Отправить</button>
           <input name="website" tabindex="-1" aria-hidden="true" class="chat-hp" autocomplete="off">
@@ -2346,16 +2359,19 @@ document.documentElement.classList.add('js');
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const text = document.getElementById('chat-text').value.trim();
-      const name = document.getElementById('chat-name').value.trim();
       const hp = form.elements.website.value;
+      let tok = '';
+      try { tok = localStorage.getItem('re_token') || ''; } catch (err) {}
       if (!text) return;
       const btn = form.querySelector('button');
       btn.disabled = true;
       try {
+        const headers = { 'content-type': 'application/json' };
+        if (tok) headers.authorization = 'Bearer ' + tok;
         const r = await fetch(api + '/send', {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ text, name, website: hp }),
+          headers,
+          body: JSON.stringify({ text, website: hp }),
         });
         if (r.status === 429) alert('Слишком часто. Подождите минуту.');
         else if (r.ok) { document.getElementById('chat-text').value = ''; await poll(); }
@@ -2366,6 +2382,40 @@ document.documentElement.classList.add('js');
     });
     poll();
     setInterval(() => { if (!document.hidden) poll(); }, 5000);
+  })();
+  // Админ видит все аккаунты (блок только для вошедшего админа)
+  (function adminUsers() {
+    const api = STORE.chatApi;
+    const box = document.getElementById('admin-users');
+    const btn = document.getElementById('admin-users-load');
+    const status = document.getElementById('admin-users-status');
+    const list = document.getElementById('admin-users-list');
+    if (!api || !box || !btn) return;
+    const toggle = () => { box.hidden = !(window.reAuth && window.reAuth.isAdmin); };
+    window.addEventListener('reauth', toggle);
+    toggle();
+    async function load() {
+      const tok = window.reAuth && window.reAuth.token;
+      if (!tok) return;
+      status.textContent = 'Загружаем…';
+      list.innerHTML = '';
+      try {
+        const r = await fetch(api + '/admin/users', { cache: 'no-store', headers: { authorization: 'Bearer ' + tok } });
+        if (!r.ok) { status.textContent = r.status === 403 ? 'Нет доступа.' : 'Не удалось загрузить список.'; return; }
+        const d = await r.json();
+        status.textContent = 'Всего аккаунтов: ' + d.count;
+        (d.users || []).forEach(u => {
+          const li = document.createElement('li');
+          const name = document.createElement('strong');
+          name.textContent = u.login + (u.isAdmin ? ' (админ)' : '');
+          const when = document.createElement('small');
+          when.textContent = u.created ? new Date(u.created).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '';
+          li.append(name, when);
+          list.appendChild(li);
+        });
+      } catch (e) { status.textContent = 'Нет связи с сервером.'; }
+    }
+    btn.addEventListener('click', load);
   })();
   // Аккаунты: регистрация с кодом из письма, вход, выход. Токен хранится в браузере посетителя.
   (function accounts() {
